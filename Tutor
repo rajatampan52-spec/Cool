@@ -1,0 +1,927 @@
+-- StarterPlayer/StarterPlayerScripts/TitlePanelClient
+-- REDESIGN v6 | Neon Green — sesuai Admin Panel
+-- Layout: Header lebar + 5 kolom proporsional
+-- Aesthetic: Dark black + neon green HUD
+-- FIX v6.1:
+--   • panGlow dijadikan child panel → tidak ada "panel ganda" saat drag
+--   • Hapus manual panGlow position update di drag handler
+--   • panel.ClipsDescendants=false agar glow tidak terpotong
+--   • CATATAN: Background frame di atas kepala player berasal dari
+--     BillboardGui di Server/Client lain. Pastikan di script BillboardGui
+--     set BackgroundTransparency = 1 pada semua Frame/Label di dalamnya.
+
+local Players      = game:GetService("Players")
+local TweenService = game:GetService("TweenService")
+local RunService   = game:GetService("RunService")
+local UIS          = game:GetService("UserInputService")
+local RS           = game:GetService("ReplicatedStorage")
+
+local Player    = Players.LocalPlayer
+local PlayerGui = Player:WaitForChild("PlayerGui")
+
+local Remotes     = RS:WaitForChild("TitleRemotes")
+local ApplyEvent  = Remotes:WaitForChild("ApplyTitle")
+local CheckAccess = Remotes:WaitForChild("CheckPanelAccess")
+
+local ListGui   = PlayerGui:WaitForChild("ListGui")
+local toggleBtn = ListGui:WaitForChild("TitleButton")
+toggleBtn.Visible = false
+
+local ok, hasAccess = pcall(function() return CheckAccess:InvokeServer() end)
+if not ok or not hasAccess then return end
+toggleBtn.Visible = true
+
+-- ============================================================
+-- UIScale
+-- ============================================================
+local uiScale = Instance.new("UIScale")
+uiScale.Parent = PlayerGui
+
+local function updateScale()
+	local cam = workspace.CurrentCamera; if not cam then return end
+	local vp  = cam.ViewportSize
+	local s   = math.min(vp.X / 280, vp.Y / 500)
+	if vp.X < 600  then s = s * 1.05 end
+	if vp.X >= 600 and vp.X < 900 then s = s * 0.95 end
+	if vp.X >= 900 then s = s * 0.85 end
+	uiScale.Scale = math.clamp(s, 0.75, 1.55)
+end
+updateScale()
+workspace.CurrentCamera:GetPropertyChangedSignal("ViewportSize"):Connect(updateScale)
+
+-- ============================================================
+-- DATA
+-- ============================================================
+local SOLID_COLORS = {
+	{Name="Crimson Velvet",  C=Color3.fromRGB(180,15,45)},
+	{Name="Royal Gold",      C=Color3.fromRGB(212,175,55)},
+	{Name="Midnight Cobalt", C=Color3.fromRGB(15,55,160)},
+	{Name="Jade Empress",    C=Color3.fromRGB(0,168,107)},
+	{Name="Blush Petal",     C=Color3.fromRGB(230,130,160)},
+	{Name="Deep Amethyst",   C=Color3.fromRGB(100,40,200)},
+	{Name="Arctic Teal",     C=Color3.fromRGB(40,200,210)},
+	{Name="Slate Silver",    C=Color3.fromRGB(165,175,195)},
+	{Name="Ember Coral",     C=Color3.fromRGB(230,85,60)},
+	{Name="Electric Lime",   C=Color3.fromRGB(140,230,30)},
+}
+
+local GRADIENTS = {
+	{Name="Cyber Dreams",   C={Color3.fromRGB(0,220,220),   Color3.fromRGB(160,0,255),   Color3.fromRGB(255,200,0)}},
+	{Name="Sunset Fire",    C={Color3.fromRGB(255,210,0),   Color3.fromRGB(255,120,0),   Color3.fromRGB(220,40,0)}},
+	{Name="Neon Bloom",     C={Color3.fromRGB(120,0,220),   Color3.fromRGB(255,0,120),   Color3.fromRGB(0,220,220)}},
+	{Name="Pastel Dusk",    C={Color3.fromRGB(130,200,245), Color3.fromRGB(245,185,200), Color3.fromRGB(250,240,175)}},
+	{Name="Royal Aurora",   C={Color3.fromRGB(0,0,160),     Color3.fromRGB(90,0,190),    Color3.fromRGB(212,175,55)}},
+	{Name="Emerald Rush",   C={Color3.fromRGB(0,185,95),    Color3.fromRGB(0,240,185),   Color3.fromRGB(190,245,90)}},
+	{Name="Rose Gold Lux",  C={Color3.fromRGB(245,170,130), Color3.fromRGB(210,50,110),  Color3.fromRGB(212,175,55)}},
+	{Name="Deep Ocean",     C={Color3.fromRGB(0,30,110),    Color3.fromRGB(0,130,240),   Color3.fromRGB(80,245,230)}},
+	{Name="Lava Flow",      C={Color3.fromRGB(160,0,0),     Color3.fromRGB(245,70,0),    Color3.fromRGB(255,215,0)}},
+	{Name="Galaxy Veil",    C={Color3.fromRGB(15,0,55),Color3.fromRGB(90,0,190),Color3.fromRGB(190,90,245),Color3.fromRGB(245,190,245)}},
+	{Name="Tricolor Wave",  C={Color3.fromRGB(0,0,255),     Color3.fromRGB(255,0,0),     Color3.fromRGB(255,255,0)}},
+	{Name="Midnight Flame", C={Color3.fromRGB(10,0,40),     Color3.fromRGB(180,0,120),   Color3.fromRGB(255,80,0)}},
+	{Name="Ocean Mist",     C={Color3.fromRGB(0,200,255),   Color3.fromRGB(0,255,200),   Color3.fromRGB(150,255,255)}},
+	{Name="Electric Storm", C={Color3.fromRGB(20,0,80),     Color3.fromRGB(80,0,200),    Color3.fromRGB(200,200,255)}},
+	{Name="Cotton Candy",   C={Color3.fromRGB(255,150,200), Color3.fromRGB(200,150,255), Color3.fromRGB(150,200,255)}},
+	{Name="Toxic Bloom",    C={Color3.fromRGB(0,255,100),   Color3.fromRGB(120,255,0),   Color3.fromRGB(255,255,0)}},
+	{Name="Solar Flare",    C={Color3.fromRGB(255,255,0),   Color3.fromRGB(255,100,0),   Color3.fromRGB(255,0,0)}},
+	{Name="Icy Fire",       C={Color3.fromRGB(0,200,255),   Color3.fromRGB(255,255,255), Color3.fromRGB(255,100,0)}},
+	{Name="Violet Haze",    C={Color3.fromRGB(80,0,180),    Color3.fromRGB(200,0,255),   Color3.fromRGB(255,100,255)}},
+	{Name="Golden Hour",    C={Color3.fromRGB(255,200,0),   Color3.fromRGB(255,150,50),  Color3.fromRGB(200,80,0)}},
+}
+
+local ANIMS = {
+	"SMOOTH_360","WAVE","PULSE","SHIMMER","FLOW",
+	"SPIRAL","BREATHE","FLASH","BOUNCE","TWIST",
+	"RIPPLE","SWING","SLIDE","GLOW","FADE",
+	"SPIN","DRIFT","CASCADE","VORTEX","STATIC",
+}
+
+-- ============================================================
+-- STATE
+-- ============================================================
+local TitleData = {}
+for i=1,10 do TitleData[i]={Text="",Mode="SOLID",SI=1,GI=1,AI=1} end
+
+local selPlayer  = nil
+local selPlrRow  = nil
+local selLineBtn = nil
+local selAnimBtn = nil
+local selColBtn  = nil
+local activeLine = 1
+local pvAnims    = {}
+
+-- ============================================================
+-- ANIMASI PREVIEW
+-- ============================================================
+local function buildSeq(colors)
+	local kp,n={},#colors
+	for i,c in ipairs(colors) do
+		table.insert(kp,ColorSequenceKeypoint.new((i-1)/math.max(1,n-1),c))
+	end
+	return ColorSequence.new(kp)
+end
+
+local function clearPvAnim(lbl)
+	if not lbl then return end
+	for i=#pvAnims,1,-1 do
+		local r=pvAnims[i]
+		if r and r.lbl==lbl then
+			if r.conn then pcall(function() r.conn:Disconnect() end) end
+			table.remove(pvAnims,i)
+		end
+	end
+	if lbl and lbl.Parent then
+		for _,g in pairs(lbl:GetChildren()) do
+			if g:IsA("UIGradient") then pcall(function() g:Destroy() end) end
+		end
+	end
+end
+
+local function runAnim(lbl, aType, colors)
+	if not lbl or not lbl.Parent then return end
+	clearPvAnim(lbl)
+	local g = Instance.new("UIGradient"); g.Color = buildSeq(colors); g.Parent = lbl
+	if aType == "STATIC" then return end
+	local t0 = tick()
+	local conn = RunService.Heartbeat:Connect(function()
+		if not g or not g.Parent then return end
+		local e = tick()-t0
+		if     aType=="SMOOTH_360" then g.Rotation=(e*30)%360
+		elseif aType=="WAVE"    then g.Rotation=0;g.Offset=Vector2.new(math.sin(e*1.2)*0.5,0)
+		elseif aType=="PULSE"   then g.Rotation=90;g.Offset=Vector2.new(0,((math.sin(e*1.8)+1)/2)-0.5)
+		elseif aType=="SHIMMER" then g.Rotation=45;local s=(e*0.5)%2-1;g.Offset=Vector2.new(s,s)
+		elseif aType=="FLOW"    then g.Rotation=0;g.Offset=Vector2.new((e*0.28)%1,0)
+		elseif aType=="SPIRAL"  then g.Rotation=(e*40)%360;g.Offset=Vector2.new(math.cos(e*1.0)*0.2,math.sin(e*1.0)*0.2)
+		elseif aType=="BREATHE" then local b=(math.sin(e*0.8)+1)/2;g.Rotation=b*180;g.Offset=Vector2.new(0,b-0.5)
+		elseif aType=="FLASH"   then g.Rotation=(math.floor(e*1.5)%2)*180
+		elseif aType=="BOUNCE"  then g.Rotation=45;local b=math.sin(e*2.5)*0.4;g.Offset=Vector2.new(b,-b*0.5)
+		elseif aType=="TWIST"   then g.Rotation=(e*55)%360
+		elseif aType=="RIPPLE"  then local r=(e*0.9)%1;g.Rotation=r*360;g.Offset=Vector2.new(math.sin(r*math.pi*2)*0.3,0)
+		elseif aType=="SWING"   then g.Rotation=math.sin(e*0.8)*22
+		elseif aType=="SLIDE"   then g.Rotation=0;local s=(e*0.3)%2;g.Offset=Vector2.new(s<1 and(-1+s*2)or(1-(s-1)*2),0)
+		elseif aType=="GLOW"    then g.Rotation=((math.sin(e*0.8)+1)/2)*360
+		elseif aType=="FADE"    then g.Rotation=135;local f=(e*0.38)%1;g.Offset=Vector2.new(f-0.5,f-0.5)
+		elseif aType=="SPIN"    then g.Rotation=(e*65)%360
+		elseif aType=="DRIFT"   then g.Rotation=0;g.Offset=Vector2.new(math.sin(e*0.28)*0.5,math.cos(e*0.38)*0.3)
+		elseif aType=="CASCADE" then g.Rotation=90;g.Offset=Vector2.new(0,(e*0.38)%1)
+		elseif aType=="VORTEX"  then g.Rotation=(e*42)%360;local v=math.abs(math.sin(e*0.7));g.Offset=Vector2.new(math.cos(e*0.9)*v*0.2,math.sin(e*0.9)*v*0.2)
+		end
+	end)
+	table.insert(pvAnims,{lbl=lbl,conn=conn})
+end
+
+-- ============================================================
+-- PALETTE — Neon Green (sesuai Admin Panel screenshot)
+-- ============================================================
+local BG      = Color3.fromRGB(6,   8,   6)   -- deep dark green-black
+local PANEL   = Color3.fromRGB(8,  11,   8)
+local C1      = Color3.fromRGB(10,  14,  10)
+local C2      = Color3.fromRGB(12,  16,  12)
+local C3      = Color3.fromRGB(14,  18,  14)
+local PUR     = Color3.fromRGB(0,  200,  80)   -- core neon green (replaces purple)
+local PUR2    = Color3.fromRGB(0,  255, 120)   -- bright neon green
+local PUR3    = Color3.fromRGB(120, 255, 180)  -- light mint green
+local PURD    = Color3.fromRGB(0,   40,  18)   -- dark green
+local PURD2   = Color3.fromRGB(4,   20,   8)
+local MAG     = Color3.fromRGB(0,  180,  80)   -- secondary green (replaces magenta)
+local MAG2    = Color3.fromRGB(60, 255, 160)   -- bright accent green
+local CYAN    = Color3.fromRGB(0,  220, 180)   -- cyan-green accent
+local TABON   = Color3.fromRGB(10, 130,  50)   -- active tab (green)
+local TABOFF  = Color3.fromRGB(12,  15,  12)
+local TABHOV  = Color3.fromRGB(8,   45,  20)
+local WHITE   = Color3.fromRGB(225, 240, 228)
+local WHITE2  = Color3.fromRGB(255, 255, 255)
+local DIM     = Color3.fromRGB(70,  95,  75)
+local DIM2    = Color3.fromRGB(120, 150, 125)
+local HINT    = Color3.fromRGB(160, 255, 190)  -- light neon green text
+local HINT2   = Color3.fromRGB(200, 255, 220)
+local INP_BG  = Color3.fromRGB(6,   9,   6)
+local ROW_ME  = Color3.fromRGB(8,   38,  15)
+local ROW_A   = Color3.fromRGB(10,  13,  10)
+local ROW_B   = Color3.fromRGB(13,  17,  13)
+local SEL_C   = Color3.fromRGB(0,  210,  90)   -- selection bar green
+local G_C     = Color3.fromRGB(10,  95,  38)   -- apply green
+local G_C2    = Color3.fromRGB(18, 135,  55)
+local R_C     = Color3.fromRGB(115,  10,  10)  -- remove red
+local B_C     = Color3.fromRGB(10,   45, 125)  -- apply all blue
+local SEL_G   = Color3.fromRGB(0,   55,  25)   -- selected gradient
+local SEL_S   = Color3.fromRGB(5,   40,  18)   -- selected solid
+local OK_C    = Color3.fromRGB(45,  210,  70)
+local ERR_C   = Color3.fromRGB(215,  45,  45)
+
+-- ============================================================
+-- HELPERS
+-- ============================================================
+local function corner(p, r)
+	local c = Instance.new("UICorner"); c.CornerRadius=UDim.new(0,r or 5); c.Parent=p; return c
+end
+local function stroke(p, t, c, tr)
+	local s = Instance.new("UIStroke")
+	s.Thickness=t or 1; s.Color=c or PUR; s.Transparency=tr or 0; s.Parent=p; return s
+end
+local function pad(p, h, v)
+	local u = Instance.new("UIPadding")
+	u.PaddingLeft=UDim.new(0,h); u.PaddingRight=UDim.new(0,h)
+	u.PaddingTop=UDim.new(0,v);  u.PaddingBottom=UDim.new(0,v); u.Parent=p
+end
+local function vlist(p, sp)
+	local l = Instance.new("UIListLayout")
+	l.SortOrder=Enum.SortOrder.LayoutOrder
+	l.FillDirection=Enum.FillDirection.Vertical
+	l.Padding=UDim.new(0,sp or 2); l.Parent=p; return l
+end
+local function hlist(p, sp)
+	local l = Instance.new("UIListLayout")
+	l.SortOrder=Enum.SortOrder.LayoutOrder
+	l.FillDirection=Enum.FillDirection.Horizontal
+	l.Padding=UDim.new(0,sp or 2); l.Parent=p; return l
+end
+local function frm(parent, sz, pos, bg, tr)
+	local f = Instance.new("Frame")
+	f.Size=sz; f.Position=pos or UDim2.new(0,0,0,0)
+	f.BackgroundColor3=bg or C3; f.BackgroundTransparency=tr or 0
+	f.BorderSizePixel=0; f.Parent=parent; return f
+end
+local function lbl(parent, txt, sz, pos, fs, col, font, xA)
+	local l = Instance.new("TextLabel")
+	l.Size=sz; l.Position=pos or UDim2.new(0,0,0,0)
+	l.Text=txt or ""; l.TextSize=fs or 11; l.TextColor3=col or WHITE
+	l.Font=font or Enum.Font.Gotham
+	l.BackgroundTransparency=1; l.BorderSizePixel=0
+	l.TextXAlignment=xA or Enum.TextXAlignment.Left
+	l.TextWrapped=true; l.Parent=parent; return l
+end
+local function addGrad(f, c0, c1, rot)
+	local g = Instance.new("UIGradient")
+	g.Color=ColorSequence.new({ColorSequenceKeypoint.new(0,c0),ColorSequenceKeypoint.new(1,c1)})
+	g.Rotation=rot or 90; g.Parent=f
+end
+
+-- Glow behind element
+local function mkGlow(parent, sz, pos, col, tr)
+	local g = frm(parent, sz, pos, col, tr or .82)
+	corner(g, 10)
+	return g
+end
+
+-- Premium scrollframe
+local function mkScroll(parent, sz, pos)
+	local sc = Instance.new("ScrollingFrame")
+	sc.Size=sz; sc.Position=pos
+	sc.BackgroundColor3=C1; sc.BackgroundTransparency=0
+	sc.BorderSizePixel=0; sc.ScrollBarThickness=2
+	sc.ScrollBarImageColor3=PUR2
+	sc.CanvasSize=UDim2.new(0,0,0,0); sc.AutomaticCanvasSize=Enum.AutomaticSize.Y
+	sc.Parent=parent; corner(sc,5); stroke(sc,1,PUR,.55)
+	vlist(sc,2); pad(sc,2,2)
+	return sc
+end
+
+-- Section header with gradient bar
+local function secHdr(parent, sz, pos, txt, icon, c0, c1)
+	local h = frm(parent, sz, pos, PURD2, .05)
+	corner(h, 4); stroke(h, 1, PUR, .6)
+	-- left accent
+	local lb = frm(h, UDim2.new(0,2,1,-4), UDim2.new(0,0,0,2), PUR2, 0)
+	corner(lb, 2)
+	addGrad(lb, PUR3, MAG, 90)
+	lbl(h,(icon or "◆").."  "..txt,
+		UDim2.new(1,-8,1,0),UDim2.new(0,7,0,0),8,HINT,Enum.Font.GothamBold,Enum.TextXAlignment.Left)
+	return h
+end
+
+-- Sub-section header (gradient vs solid)
+local function subHdr(parent, sz, pos, txt, c0, c1)
+	local h = frm(parent, sz, pos, Color3.fromRGB(0,0,0), .7)
+	corner(h, 3)
+	addGrad(h, c0, c1, 0)
+	stroke(h, 1, PUR, .65)
+	lbl(h,txt,UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),7,HINT2,Enum.Font.GothamBold,Enum.TextXAlignment.Center)
+	return h
+end
+
+-- Nav button in list
+local function mkNavBtn(parent, txt)
+	local b = Instance.new("TextButton")
+	b.Size=UDim2.new(1,0,0,22); b.BackgroundColor3=TABOFF
+	b.TextColor3=DIM2; b.Font=Enum.Font.GothamBold; b.TextSize=9; b.Text=txt
+	b.BorderSizePixel=0; b.AutoButtonColor=false
+	b.TextTruncate=Enum.TextTruncate.AtEnd; b.Parent=parent
+	corner(b,4)
+	-- left accent (hidden by default)
+	local ab = frm(b, UDim2.new(0,2,1,-6), UDim2.new(0,0,0,3), PUR2, 1)
+	corner(ab, 1); ab.Name="Acc"
+	addGrad(ab, PUR3, MAG, 90)
+	b.MouseEnter:Connect(function()
+		TweenService:Create(b,TweenInfo.new(.07),{BackgroundColor3=TABHOV,TextColor3=WHITE}):Play() end)
+	b.MouseLeave:Connect(function()
+		if b.BackgroundColor3 ~= TABON then
+			TweenService:Create(b,TweenInfo.new(.07),{BackgroundColor3=TABOFF,TextColor3=DIM2}):Play() end end)
+	return b, ab
+end
+
+-- Action button
+local function actionBtn(parent, txt, sz, pos, bg)
+	local wrap = frm(parent, sz, pos, Color3.fromRGB(0,0,0), 1)
+	local shadow = frm(wrap, UDim2.new(1,4,1,4), UDim2.new(0,-2,0,-2), bg, .82)
+	corner(shadow, 6)
+	local b = Instance.new("TextButton")
+	b.Size=UDim2.new(1,0,1,0); b.Text=txt; b.TextSize=9; b.TextColor3=WHITE2
+	b.Font=Enum.Font.GothamBold; b.BackgroundColor3=bg
+	b.BorderSizePixel=0; b.AutoButtonColor=false; b.Parent=wrap
+	corner(b, 4); stroke(b, 1, WHITE2, .88)
+	-- top shine
+	frm(b,UDim2.new(.65,0,0,1),UDim2.new(.175,0,0,1),WHITE,.72)
+	b.MouseEnter:Connect(function()
+		TweenService:Create(b,TweenInfo.new(.08),{BackgroundTransparency=.2}):Play()
+		TweenService:Create(shadow,TweenInfo.new(.08),{BackgroundTransparency=.6}):Play() end)
+	b.MouseLeave:Connect(function()
+		TweenService:Create(b,TweenInfo.new(.08),{BackgroundTransparency=0}):Play()
+		TweenService:Create(shadow,TweenInfo.new(.08),{BackgroundTransparency=.82}):Play() end)
+	b.MouseButton1Down:Connect(function()
+		TweenService:Create(b,TweenInfo.new(.04),{BackgroundTransparency=.5}):Play() end)
+	b.MouseButton1Up:Connect(function()
+		TweenService:Create(b,TweenInfo.new(.08),{BackgroundTransparency=0}):Play() end)
+	b.Name="Btn"
+	return wrap, b
+end
+
+-- Inline simple button
+local function sBtn(parent, txt, sz, pos, bg)
+	local b = Instance.new("TextButton")
+	b.Size=sz; b.Position=pos; b.Text=txt; b.TextSize=9; b.TextColor3=WHITE
+	b.Font=Enum.Font.GothamBold; b.BackgroundColor3=bg
+	b.BorderSizePixel=0; b.AutoButtonColor=false; b.Parent=parent; corner(b,4)
+	b.MouseEnter:Connect(function() TweenService:Create(b,TweenInfo.new(.07),{BackgroundTransparency=.35}):Play() end)
+	b.MouseLeave:Connect(function() TweenService:Create(b,TweenInfo.new(.07),{BackgroundTransparency=0}):Play() end)
+	return b
+end
+
+-- TextBox with purple glow border
+local function mkInp(parent, ph, sz, pos)
+	local wrap = frm(parent, sz, pos, PUR, .85)
+	corner(wrap, 4)
+	local b = Instance.new("TextBox")
+	b.Size=UDim2.new(1,-2,1,-2); b.Position=UDim2.new(0,1,0,1)
+	b.PlaceholderText=ph; b.PlaceholderColor3=DIM
+	b.Text=""; b.TextSize=10; b.TextColor3=WHITE; b.Font=Enum.Font.Code
+	b.BackgroundColor3=INP_BG; b.BorderSizePixel=0	b.ClearTextOnFocus=false; b.TextXAlignment=Enum.TextXAlignment.Left
+	b.Parent=wrap; corner(b,3); pad(b,6,3)
+	b.Focused:Connect(function()
+		TweenService:Create(wrap,TweenInfo.new(.12),{BackgroundTransparency=.4}):Play() end)
+	b.FocusLost:Connect(function()
+		TweenService:Create(wrap,TweenInfo.new(.12),{BackgroundTransparency=.85}):Play() end)
+	return b
+end
+
+-- ============================================================
+-- MAIN PANEL   490 × 300
+-- PW / PH
+-- ============================================================
+local PW, PH = 490, 302
+local TBAR_H = 30
+local TAB_H  = 24
+local BODY_Y = TBAR_H + TAB_H + 2   -- 56
+local BH     = PH - BODY_Y - 2      -- 244
+
+-- Widths: Players | Lines | Anims | Colors | Input+Preview
+local W_PL = 110
+local W_LN = 56
+local W_AN = 94
+local W_CL = 96
+local W_IN = PW - W_PL - W_LN - W_AN - W_CL - 20  -- 114
+local GAP  = 3
+
+-- Hapus GUI lama jika sudah ada (mencegah duplikasi)
+local existingGui = PlayerGui:FindFirstChild("TitlePanelV6")
+if existingGui then existingGui:Destroy() end
+
+local gui = Instance.new("ScreenGui")
+gui.Name="TitlePanelV6"; gui.ResetOnSpawn=false
+gui.ZIndexBehavior=Enum.ZIndexBehavior.Sibling; gui.Parent=PlayerGui
+
+local panel = frm(gui, UDim2.new(0,PW,0,PH), UDim2.new(.5,-PW/2,.5,-PH/2), PANEL, 0)
+panel.Active=true; panel.Visible=false; panel.ClipsDescendants=true
+corner(panel,8); stroke(panel,1.5,PUR,.08)
+
+-- ── TITLE BAR ────────────────────────────────────────────────
+local tbar = frm(panel, UDim2.new(1,0,0,TBAR_H), UDim2.new(0,0,0,0), PURD2, 0)
+corner(tbar,8); addGrad(tbar, Color3.fromRGB(6,28,12), Color3.fromRGB(4,14,6), 90)
+
+-- top prismatic stripe
+local topStripe = frm(tbar, UDim2.new(1,0,0,2), UDim2.new(0,0,0,0), PUR2, 0)
+corner(topStripe,2); addGrad(topStripe, PUR3, MAG2, 0)
+
+-- corner brackets
+do
+	local s=8
+	local function mkBracket(x,y,flipX)
+		local bh = frm(tbar,UDim2.new(0,s,0,1.5),UDim2.new(0,x,0,y+3),PUR3,0)
+		local bv = frm(tbar,UDim2.new(0,1.5,0,s),UDim2.new(0,x+(flipX and s-1.5 or 0),0,y+3),PUR3,0)
+		bh.ZIndex=tbar.ZIndex+1; bv.ZIndex=tbar.ZIndex+1
+	end
+	mkBracket(5,4,false)
+	mkBracket(PW-5-s,4,true)
+end
+
+-- icon + title
+lbl(tbar,"✦",UDim2.new(0,16,1,0),UDim2.new(0,18,0,0),14,PUR3,Enum.Font.GothamBold,Enum.TextXAlignment.Center)
+
+local titleLbl=lbl(tbar,"TITLE  MANAGER",UDim2.new(0,180,1,0),UDim2.new(0,36,0,0),12,WHITE2,Enum.Font.GothamBold)
+do
+	local tg=Instance.new("UIGradient")
+	tg.Color=ColorSequence.new({ColorSequenceKeypoint.new(0,WHITE2),ColorSequenceKeypoint.new(1,PUR3)})
+	tg.Rotation=0; tg.Parent=titleLbl
+end
+
+-- v-badge
+local vb=frm(tbar,UDim2.new(0,28,0,13),UDim2.new(0,220,0,8),PURD,.1)
+corner(vb,3); stroke(vb,1,PUR,.5)
+lbl(vb,"v6.0",UDim2.new(1,0,1,0),UDim2.new(0,0,0,0),7,HINT,Enum.Font.Code,Enum.TextXAlignment.Center)
+
+-- role tag
+local roleTag=lbl(tbar,"",UDim2.new(0,100,1,0),UDim2.new(0,255,0,0),9,DIM2,Enum.Font.Code)
+local function updateRoleTag()
+	local r=Player:GetAttribute("DynamicRole") or ""
+	roleTag.Text=r~="" and ("["..r.."]") or ""
+end
+updateRoleTag()
+Player:GetAttributeChangedSignal("DynamicRole"):Connect(updateRoleTag)
+
+-- status in title bar
+local topStat=lbl(tbar,"",UDim2.new(0,90,1,0),UDim2.new(1,-118,0,0),8,DIM,Enum.Font.Code,Enum.TextXAlignment.Right)
+
+-- close
+local xBtn=Instance.new("TextButton")
+xBtn.Size=UDim2.new(0,22,0,18); xBtn.Position=UDim2.new(1,-25,0,6)
+xBtn.Text="✕"; xBtn.TextSize=10; xBtn.TextColor3=HINT
+xBtn.Font=Enum.Font.GothamBold; xBtn.BackgroundColor3=R_C
+xBtn.BorderSizePixel=0; xBtn.AutoButtonColor=false; xBtn.Parent=tbar
+corner(xBtn,4); stroke(xBtn,1,PUR,.5)
+xBtn.MouseEnter:Connect(function() TweenService:Create(xBtn,TweenInfo.new(.08),{BackgroundColor3=Color3.fromRGB(165,18,18)}):Play() end)
+xBtn.MouseLeave:Connect(function() TweenService:Create(xBtn,TweenInfo.new(.08),{BackgroundColor3=R_C}):Play() end)
+xBtn.MouseButton1Click:Connect(function() panel.Visible=false end)
+toggleBtn.MouseButton1Click:Connect(function() panel.Visible=not panel.Visible end)
+
+-- separator
+frm(panel,UDim2.new(1,0,0,1),UDim2.new(0,0,0,TBAR_H),PUR,.35)
+
+-- drag
+local drag,dstart,pstart=false,nil,nil
+tbar.InputBegan:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseButton1 then
+		drag=true; dstart=i.Position; pstart=panel.Position end end)
+tbar.InputEnded:Connect(function(i)
+	if i.UserInputType==Enum.UserInputType.MouseButton1 then drag=false end end)
+RunService.Heartbeat:Connect(function()
+	if not drag then return end
+	local m=UIS:GetMouseLocation()
+	panel.Position=UDim2.new(pstart.X.Scale,pstart.X.Offset+(m.X-dstart.X),
+		pstart.Y.Scale,pstart.Y.Offset+(m.Y-dstart.Y))
+end)
+
+-- ── SECTION LABEL ROW (column headers) ──────────────────────
+local labelRow = frm(panel, UDim2.new(1,0,0,TAB_H), UDim2.new(0,0,0,TBAR_H+1), PURD2, .3)
+addGrad(labelRow, Color3.fromRGB(8,18,10), Color3.fromRGB(5,12,6), 90)
+
+local function colHdr(x, w, txt, icon)
+	local h = frm(labelRow, UDim2.new(0,w,1,-4), UDim2.new(0,x,0,2), Color3.fromRGB(0,0,0), .75)
+	corner(h,3); stroke(h,1,PUR,.65)
+	-- top micro accent
+	local ta=frm(h,UDim2.new(.6,0,0,1.5),UDim2.new(.2,0,0,0),PUR2,0)
+	corner(ta,1); addGrad(ta,PUR3,MAG,0)
+	lbl(h,(icon or "")..txt,UDim2.new(1,-4,1,0),UDim2.new(0,4,0,0),7,HINT,Enum.Font.GothamBold,Enum.TextXAlignment.Center)
+end
+
+local xOff = 3
+colHdr(xOff,       W_PL, "PLAYERS",  "◎  ")
+colHdr(xOff+W_PL+GAP,       W_LN, "LINE",    "≡  ")
+colHdr(xOff+W_PL+W_LN+GAP*2, W_AN, "ANIMASI", "◌  ")
+colHdr(xOff+W_PL+W_LN+W_AN+GAP*3, W_CL, "WARNA",   "◈  ")
+colHdr(xOff+W_PL+W_LN+W_AN+W_CL+GAP*4, W_IN, "INPUT",   "✎  ")
+
+-- separator below label row
+frm(panel,UDim2.new(1,0,0,1),UDim2.new(0,0,0,TBAR_H+TAB_H+1),PUR,.5)
+
+-- ── BODY ─────────────────────────────────────────────────────
+local body = frm(panel, UDim2.new(1,0,0,BH), UDim2.new(0,0,0,BODY_Y+1), BG, 0)
+
+local function colScroll(x, w)
+	return mkScroll(body, UDim2.new(0,w,1,-4), UDim2.new(0,x,0,2))
+end
+
+-- Column X offsets
+local X1 = 3
+local X2 = X1 + W_PL + GAP
+local X3 = X2 + W_LN + GAP
+local X4 = X3 + W_AN + GAP
+local X5 = X4 + W_CL + GAP
+
+-- ============================================================
+-- COL 1: PLAYERS
+-- ============================================================
+local plScroll = Instance.new("ScrollingFrame")
+plScroll.Size=UDim2.new(0,W_PL,1,-4); plScroll.Position=UDim2.new(0,X1,0,2)
+plScroll.BackgroundColor3=C1; plScroll.BackgroundTransparency=0
+plScroll.BorderSizePixel=0; plScroll.ScrollBarThickness=2
+plScroll.ScrollBarImageColor3=PUR2
+plScroll.CanvasSize=UDim2.new(0,0,0,0); plScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+plScroll.Parent=body; corner(plScroll,5); stroke(plScroll,1,PUR,.55)
+local plLayout=Instance.new("UIListLayout",plScroll)
+plLayout.SortOrder=Enum.SortOrder.LayoutOrder
+plLayout.FillDirection=Enum.FillDirection.Vertical
+plLayout.Padding=UDim.new(0,1)
+
+-- online counter (floated inside the scroll frame area, above it)
+local plCntLbl = lbl(body,"● 0 online",
+	UDim2.new(0,W_PL,0,10),UDim2.new(0,X1,0,-10),7,PUR3,Enum.Font.Code)
+
+-- ============================================================
+-- COL 2: LINE
+-- ============================================================
+local lineScroll = colScroll(X2, W_LN)
+local lineBtns={}
+for i=1,10 do
+	local b,ab = mkNavBtn(lineScroll, "L  "..i)
+	table.insert(lineBtns,{b=b,ab=ab})
+end
+
+-- ============================================================
+-- COL 3: ANIMASI
+-- ============================================================
+local animScroll = colScroll(X3, W_AN)
+local animBtns={}
+local ANIM_ICONS={"↺","〜","●","✦","→","🌀","◎","⚡","↕","⟳","🌊","↔","⇄","☀","◌","⊙","↝","⇣","⊕","◼"}
+for i,a in ipairs(ANIMS) do
+	local b,ab = mkNavBtn(animScroll, a)
+	if ANIM_ICONS[i] then b.Text = ANIM_ICONS[i].."  "..a end
+	table.insert(animBtns,{b=b,ab=ab})
+end
+
+-- ============================================================
+-- COL 4: WARNA — Gradient atas / Solid bawah
+-- ============================================================
+local colFrame = frm(body, UDim2.new(0,W_CL,1,-4), UDim2.new(0,X4,0,2), C1, 0)
+corner(colFrame,5); stroke(colFrame,1,PUR,.55)
+
+local G_SUB_H    = 14
+local G_SCROLL_H = 106
+local GAP_MID    = 3
+local S_SUB_H    = 14
+local S_SCROLL_H = BH - 4 - G_SUB_H - G_SCROLL_H - GAP_MID - S_SUB_H - 3
+
+local gSubY   = 0
+local gScrY   = gSubY + G_SUB_H + 1
+local sSub_Y  = gScrY + G_SCROLL_H + GAP_MID
+local sScrY   = sSub_Y + S_SUB_H + 1
+
+subHdr(colFrame,
+	UDim2.new(1,0,0,G_SUB_H), UDim2.new(0,0,0,gSubY),
+	"◈ GRADIENT", Color3.fromRGB(0,50,20), Color3.fromRGB(0,40,15))
+
+local gradScroll = Instance.new("ScrollingFrame")
+gradScroll.Size=UDim2.new(1,0,0,G_SCROLL_H); gradScroll.Position=UDim2.new(0,0,0,gScrY)
+gradScroll.BackgroundTransparency=1; gradScroll.BorderSizePixel=0
+gradScroll.ScrollBarThickness=2; gradScroll.ScrollBarImageColor3=PUR2
+gradScroll.CanvasSize=UDim2.new(0,0,0,0); gradScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+gradScroll.Parent=colFrame; vlist(gradScroll,2); pad(gradScroll,2,2)
+
+subHdr(colFrame,
+	UDim2.new(1,0,0,S_SUB_H), UDim2.new(0,0,0,sSub_Y),
+	"◼ SOLID", Color3.fromRGB(5,30,12), Color3.fromRGB(10,50,22))
+
+local solidScroll = Instance.new("ScrollingFrame")
+solidScroll.Size=UDim2.new(1,0,0,S_SCROLL_H); solidScroll.Position=UDim2.new(0,0,0,sScrY)
+solidScroll.BackgroundTransparency=1; solidScroll.BorderSizePixel=0
+solidScroll.ScrollBarThickness=2; solidScroll.ScrollBarImageColor3=PUR2
+solidScroll.CanvasSize=UDim2.new(0,0,0,0); solidScroll.AutomaticCanvasSize=Enum.AutomaticSize.Y
+solidScroll.Parent=colFrame; vlist(solidScroll,2); pad(solidScroll,2,2)
+
+local colorBtns={}
+
+for i,g in ipairs(GRADIENTS) do
+	local b = Instance.new("TextButton")
+	b.Size=UDim2.new(1,0,0,20); b.BackgroundColor3=TABOFF
+	b.TextColor3=WHITE; b.Font=Enum.Font.GothamBold; b.TextSize=8; b.Text=g.Name
+	b.BorderSizePixel=0; b.AutoButtonColor=false
+	b.TextTruncate=Enum.TextTruncate.AtEnd; b.Parent=gradScroll; corner(b,3)
+	local tg=Instance.new("UIGradient",b); tg.Color=buildSeq(g.C)
+	table.insert(colorBtns,{btn=b,t="G",idx=i,selColor=SEL_G})
+end
+
+for i,s in ipairs(SOLID_COLORS) do
+	local b = Instance.new("TextButton")
+	b.Size=UDim2.new(1,0,0,20); b.BackgroundColor3=TABOFF
+	b.TextColor3=WHITE; b.Font=Enum.Font.GothamBold; b.TextSize=8; b.Text=s.Name
+	b.BorderSizePixel=0; b.AutoButtonColor=false
+	b.TextTruncate=Enum.TextTruncate.AtEnd; b.Parent=solidScroll; corner(b,3)
+	-- color dot
+	local dot=frm(b,UDim2.new(0,6,0,6),UDim2.new(1,-8,.5,-3),s.C,0)
+	corner(dot,3)
+	table.insert(colorBtns,{btn=b,t="S",idx=i,selColor=SEL_S})
+end
+
+-- ============================================================
+-- COL 5: INPUT + PREVIEW + ACTIONS
+-- ============================================================
+local inpFrame = frm(body, UDim2.new(0,W_IN,1,-4), UDim2.new(0,X5,0,2), C1, 0)
+corner(inpFrame,5); stroke(inpFrame,1,PUR,.55)
+
+local iY = 2
+-- left accent stripe on inpFrame
+local iAccent=frm(inpFrame,UDim2.new(0,2,1,0),UDim2.new(0,0,0,0),PUR2,0)
+addGrad(iAccent,PUR3,MAG,90); corner(iAccent,1)
+
+-- Target strip
+local tstrip = frm(inpFrame, UDim2.new(1,-8,0,16), UDim2.new(0,4,0,iY), PURD, .05)
+corner(tstrip,4); stroke(tstrip,1,PUR,.6)
+local tIcon=lbl(tstrip,"◎",UDim2.new(0,14,1,0),UDim2.new(0,3,0,0),10,PUR3,Enum.Font.GothamBold,Enum.TextXAlignment.Center)
+local targetL=lbl(tstrip,"Select player...",UDim2.new(1,-20,1,0),UDim2.new(0,17,0,0),8,DIM2,Enum.Font.Code)
+RunService.Heartbeat:Connect(function()
+	if not targetL or not targetL.Parent then return end
+	if selPlayer then
+		targetL.Text=selPlayer.Name; targetL.TextColor3=HINT; tIcon.TextColor3=PUR3
+	else
+		targetL.Text="Select player..."; targetL.TextColor3=DIM2; tIcon.TextColor3=PUR
+	end
+end)
+iY = iY + 20
+
+-- TextBox
+local textBox = mkInp(inpFrame,"Judul...",UDim2.new(1,-8,0,20),UDim2.new(0,4,0,iY))
+iY = iY + 24
+
+-- Info line
+local infoLbl=lbl(inpFrame,"L1 | SOLID",UDim2.new(1,-8,0,12),UDim2.new(0,4,0,iY),7,DIM,Enum.Font.Code)
+iY = iY + 14
+
+-- Preview box
+local pvBox=Instance.new("TextLabel")
+pvBox.Size=UDim2.new(1,-8,0,40); pvBox.Position=UDim2.new(0,4,0,iY)
+pvBox.BackgroundColor3=Color3.fromRGB(4,8,4); pvBox.BackgroundTransparency=0
+pvBox.Font=Enum.Font.GothamBold; pvBox.TextScaled=true
+pvBox.TextColor3=WHITE; pvBox.Text="PREVIEW"; pvBox.BorderSizePixel=0
+pvBox.Parent=inpFrame; corner(pvBox,5); stroke(pvBox,1,PUR,.4)
+local pvConst=Instance.new("UITextSizeConstraint",pvBox)
+pvConst.MaxTextSize=18; pvConst.MinTextSize=5
+-- prismatic top stripe on preview
+local pvStripe=frm(pvBox,UDim2.new(1,0,0,2),UDim2.new(0,0,0,0),PUR2,0)
+corner(pvStripe,1); addGrad(pvStripe,PUR3,MAG,0)
+iY = iY + 44
+
+-- Divider
+frm(inpFrame,UDim2.new(1,-8,0,1),UDim2.new(0,4,0,iY),PUR,.5)
+iY = iY + 4
+
+-- Action buttons
+local function mkAction(txt, bg, y)
+	local _,b = actionBtn(inpFrame, txt,
+		UDim2.new(1,-8,0,20), UDim2.new(0,4,0,y), bg)
+	return b
+end
+
+local applyBtn    = mkAction("▶  APPLY LINE",   G_C,  iY)    ; iY=iY+23
+local removeBtn   = mkAction("✕  REMOVE LINE",  R_C,  iY)    ; iY=iY+23
+local applyAllBtn = mkAction("⊕  APPLY ALL",    B_C,  iY)    ; iY=iY+26
+
+-- Status
+local statusLbl=lbl(inpFrame,"",UDim2.new(1,-8,0,12),UDim2.new(0,4,0,iY),7,DIM,Enum.Font.Code)
+
+-- ============================================================
+-- STATUS HELPER
+-- ============================================================
+local function showSt(msg, isOk)
+	local col = isOk and OK_C or ERR_C
+	statusLbl.Text=(isOk and "▶ " or "✕ ")..msg
+	statusLbl.TextColor3=col; topStat.Text=statusLbl.Text; topStat.TextColor3=col
+	task.delay(3,function()
+		if statusLbl and statusLbl.Parent then statusLbl.Text="" end
+		if topStat and topStat.Parent then topStat.Text="" end
+	end)
+end
+
+-- ============================================================
+-- UPDATE PREVIEW
+-- ============================================================
+local function updatePreview()
+	local d=TitleData[activeLine]
+	pvBox.Text=d.Text~="" and d.Text or "PREVIEW"
+	clearPvAnim(pvBox)
+	if d.Mode=="SOLID" then
+		local s=SOLID_COLORS[d.SI]
+		pvBox.TextColor3=s and s.C or WHITE
+	else
+		local gr=GRADIENTS[d.GI]
+		if gr then pvBox.TextColor3=WHITE; runAnim(pvBox,ANIMS[d.AI],gr.C) end
+	end
+	local wn = d.Mode=="SOLID"
+		and (SOLID_COLORS[d.SI] and SOLID_COLORS[d.SI].Name or "-")
+		or  (GRADIENTS[d.GI]   and GRADIENTS[d.GI].Name   or "-")
+	local an = d.Mode=="GRADIENT" and (" | "..ANIMS[d.AI]) or ""
+	infoLbl.Text="L"..activeLine.." | "..d.Mode:sub(1,1).." | "..wn:sub(1,9)..an
+	textBox.Text=d.Text
+end
+
+-- ============================================================
+-- WIRE: LINE
+-- ============================================================
+local function setLineActive(i, b, ab)
+	if selLineBtn then
+		TweenService:Create(selLineBtn.b,TweenInfo.new(.1),{BackgroundColor3=TABOFF,TextColor3=DIM2}):Play()
+		selLineBtn.ab.BackgroundTransparency=1
+	end
+	selLineBtn={b=b,ab=ab}
+	TweenService:Create(b,TweenInfo.new(.1),{BackgroundColor3=TABON,TextColor3=WHITE2}):Play()
+	ab.BackgroundTransparency=0
+	activeLine=i; updatePreview()
+end
+
+for i,rec in ipairs(lineBtns) do
+	rec.b.MouseButton1Click:Connect(function()
+		setLineActive(i, rec.b, rec.ab)
+	end)
+end
+
+-- ============================================================
+-- WIRE: ANIMASI
+-- ============================================================
+local function setAnimActive(i, b, ab)
+	if selAnimBtn then
+		TweenService:Create(selAnimBtn.b,TweenInfo.new(.1),{BackgroundColor3=TABOFF,TextColor3=DIM2}):Play()
+		selAnimBtn.ab.BackgroundTransparency=1
+	end
+	selAnimBtn={b=b,ab=ab}
+	TweenService:Create(b,TweenInfo.new(.1),{BackgroundColor3=TABON,TextColor3=WHITE2}):Play()
+	ab.BackgroundTransparency=0
+	TitleData[activeLine].AI=i; updatePreview()
+end
+
+for i,rec in ipairs(animBtns) do
+	rec.b.MouseButton1Click:Connect(function()
+		setAnimActive(i, rec.b, rec.ab)
+	end)
+end
+
+-- ============================================================
+-- WIRE: WARNA
+-- ============================================================
+for _,rec in ipairs(colorBtns) do
+	rec.btn.MouseButton1Click:Connect(function()
+		if selColBtn then
+			TweenService:Create(selColBtn,TweenInfo.new(.08),{BackgroundColor3=TABOFF}):Play()
+		end
+		selColBtn=rec.btn
+		TweenService:Create(rec.btn,TweenInfo.new(.08),{BackgroundColor3=rec.selColor}):Play()
+		local d=TitleData[activeLine]
+		if rec.t=="S" then d.Mode="SOLID"; d.SI=rec.idx
+		else d.Mode="GRADIENT"; d.GI=rec.idx end
+		updatePreview()
+	end)
+end
+
+-- ============================================================
+-- WIRE: TEXTBOX
+-- ============================================================
+textBox:GetPropertyChangedSignal("Text"):Connect(function()
+	TitleData[activeLine].Text=textBox.Text
+	pvBox.Text=textBox.Text~="" and textBox.Text or "PREVIEW"
+end)
+
+-- ============================================================
+-- PLAYER LIST
+-- ============================================================
+local function refreshPlayers()
+	for _,c in pairs(plScroll:GetChildren()) do
+		if c:IsA("Frame") or c:IsA("TextButton") then c:Destroy() end end
+
+	local list={Player}
+	for _,p in ipairs(Players:GetPlayers()) do
+		if p~=Player then table.insert(list,p) end end
+	plCntLbl.Text="● "..#list.." online"
+
+	for idx,plr in ipairs(list) do
+		local isSelf=(plr==Player)
+		local row=Instance.new("TextButton",plScroll)
+		row.Size=UDim2.new(1,0,0,32)
+		row.BackgroundColor3=isSelf and ROW_ME or (idx%2==0 and ROW_B or ROW_A)
+		row.BackgroundTransparency=.06
+		row.BorderSizePixel=0; row.Text=""
+		row.AutoButtonColor=false; row.LayoutOrder=idx; corner(row,4)
+
+		local ac=frm(row,UDim2.new(0,2,1,-6),UDim2.new(0,0,0,3),SEL_C,1)
+		ac.Name="Acc"; corner(ac,2); addGrad(ac,PUR3,MAG,90)
+
+		local av=Instance.new("ImageLabel",row)
+		av.Size=UDim2.new(0,20,0,20); av.Position=UDim2.new(0,5,.5,-10)
+		av.BackgroundColor3=PURD; av.BorderSizePixel=0		av.Image="rbxthumb://type=AvatarHeadShot&id="..plr.UserId.."&w=48&h=48"
+		corner(av,10); stroke(av,1,isSelf and PUR or Color3.fromRGB(30,25,45),.2)
+
+		-- online dot
+		local dot=frm(row,UDim2.new(0,5,0,5),UDim2.new(0,21,0,2),Color3.fromRGB(45,200,68),0)
+		corner(dot,3)
+
+		local nl=Instance.new("TextLabel",row)
+		nl.Size=UDim2.new(1,-28,0,14); nl.Position=UDim2.new(0,28,0,2)
+		nl.BackgroundTransparency=1; nl.Font=Enum.Font.GothamBold; nl.TextSize=9
+		nl.TextColor3=isSelf and HINT or WHITE
+		nl.TextXAlignment=Enum.TextXAlignment.Left
+		nl.TextTruncate=Enum.TextTruncate.AtEnd; nl.Text=plr.Name
+
+		local rl=Instance.new("TextLabel",row)
+		rl.Size=UDim2.new(1,-28,0,11); rl.Position=UDim2.new(0,28,0,17)
+		rl.BackgroundTransparency=1; rl.Font=Enum.Font.Code; rl.TextSize=7
+		rl.TextColor3=DIM2; rl.TextXAlignment=Enum.TextXAlignment.Left
+		rl.TextTruncate=Enum.TextTruncate.AtEnd
+		rl.Text=plr:GetAttribute("DynamicRole") or ""
+		plr:GetAttributeChangedSignal("DynamicRole"):Connect(function()
+			if rl and rl.Parent then rl.Text=plr:GetAttribute("DynamicRole") or "" end end)
+
+		row.MouseEnter:Connect(function()
+			if selPlayer~=plr then
+				TweenService:Create(row,TweenInfo.new(.06),{BackgroundTransparency=.5}):Play() end end)
+		row.MouseLeave:Connect(function()
+			if selPlayer~=plr then
+				TweenService:Create(row,TweenInfo.new(.06),{BackgroundTransparency=.06}):Play() end end)
+		row.MouseButton1Click:Connect(function()
+			for _,c2 in pairs(plScroll:GetChildren()) do
+				if c2:IsA("TextButton") then
+					TweenService:Create(c2,TweenInfo.new(.06),{BackgroundTransparency=.06}):Play()
+					local a2=c2:FindFirstChild("Acc"); if a2 then a2.BackgroundTransparency=1 end
+				end
+			end
+			if selPlayer==plr then selPlayer=nil; selPlrRow=nil; return end
+			selPlayer=plr; selPlrRow=row
+			TweenService:Create(row,TweenInfo.new(.06),{BackgroundTransparency=.62}):Play()
+			ac.BackgroundTransparency=0
+			ApplyEvent:FireServer({RequestData=true,TargetName=plr.Name})
+		end)
+	end
+end
+
+Players.PlayerAdded:Connect(refreshPlayers)
+Players.PlayerRemoving:Connect(function()
+	task.wait(.05); refreshPlayers()
+	if selPlayer and not Players:FindFirstChild(selPlayer.Name) and selPlayer~=Player then
+		selPlayer=nil; selPlrRow=nil end end)
+refreshPlayers()
+
+-- ============================================================
+-- APPLY / REMOVE / APPLY ALL
+-- ============================================================
+applyBtn.MouseButton1Click:Connect(function()
+	if not selPlayer then showSt("Pilih player!",false); return end
+	local d=TitleData[activeLine]
+	local pk={Target=selPlayer.Name}
+	pk["T"..activeLine]=d.Text; pk["M"..activeLine]=d.Mode
+	pk["SI"..activeLine]=d.SI; pk["GI"..activeLine]=d.GI; pk["AI"..activeLine]=d.AI
+	ApplyEvent:FireServer(pk); showSt("Applied L"..activeLine,true)
+end)
+
+removeBtn.MouseButton1Click:Connect(function()
+	if not selPlayer then showSt("Pilih player!",false); return end
+	ApplyEvent:FireServer({Target=selPlayer.Name,ClearLine=activeLine})
+	TitleData[activeLine]={Text="",Mode="SOLID",SI=1,GI=1,AI=1}
+	updatePreview(); showSt("Removed L"..activeLine,true)
+end)
+
+applyAllBtn.MouseButton1Click:Connect(function()
+	if not selPlayer then showSt("Pilih player!",false); return end
+	local pk={Target=selPlayer.Name}
+	for i=1,10 do
+		local d=TitleData[i]
+		pk["T"..i]=d.Text; pk["M"..i]=d.Mode
+		pk["SI"..i]=d.SI; pk["GI"..i]=d.GI; pk["AI"..i]=d.AI
+	end
+	ApplyEvent:FireServer(pk); showSt("Apply All OK",true)
+end)
+
+-- ============================================================
+-- DATA DARI SERVER
+-- ============================================================
+ApplyEvent.OnClientEvent:Connect(function(pk)
+	if not pk or not pk.LoadedData then return end
+	if not selPlayer or pk.Target~=selPlayer.Name then return end
+	local d=pk.LoadedData
+	for i=1,10 do
+		TitleData[i].Text=d["T"..i] or ""
+		TitleData[i].Mode=d["M"..i] or "SOLID"
+		TitleData[i].SI  =d["SI"..i] or 1
+		TitleData[i].GI  =d["GI"..i] or 1
+		TitleData[i].AI  =d["AI"..i] or 1
+	end
+	updatePreview(); showSt("Data loaded",true)
+end)
+
+updatePreview()
+
+-- ============================================================
+-- OPEN ANIMATION
+-- ============================================================
+panel:GetPropertyChangedSignal("Visible"):Connect(function()
+	if panel.Visible then
+		panel.Size=UDim2.new(0,PW,0,0)
+		panel.Position=UDim2.new(.5,-PW/2,.5,0)
+		panel.BackgroundTransparency=1
+		TweenService:Create(panel,TweenInfo.new(.24,Enum.EasingStyle.Back,Enum.EasingDirection.Out),
+			{Size=UDim2.new(0,PW,0,PH),Position=UDim2.new(.5,-PW/2,.5,-PH/2),BackgroundTransparency=0}):Play()
+	end
+end)
